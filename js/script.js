@@ -22,59 +22,50 @@ document.addEventListener('DOMContentLoaded', () => {
     const randomQuote = quotes[Math.floor(Math.random() * quotes.length)];
     quoteElement.textContent = randomQuote;
 
-    // 2. Visitor Counter Logic
     const visitorElement = document.getElementById('visitor-counter');
-    
-    // Determine the suffix (st, nd, rd, th)
-    const getSuffix = (n) => {
-        const s = ["th", "st", "nd", "rd"];
-        const v = n % 100;
-        return s[(v - 20) % 10] || s[v] || s[0];
-    };
+    if (visitorElement) {
+        const productionHost = 'codefaisalkhan.vercel.app';
+        const visitSessionKey = 'portfolio_visited_session';
+        const previousVisitCount = 94;
+        let isLoadingCount = false;
 
-    const updateVisitorDisplay = (count) => {
-        const formattedCount = count.toLocaleString();
-        visitorElement.textContent = `You are the ${formattedCount}${getSuffix(count)} visitor`;
-    };
+        const refreshVisitorCount = async () => {
+            if (isLoadingCount || document.hidden) return;
+            isLoadingCount = true;
 
-    const counterNamespace = 'faisalkhan_portfolio';
-    const counterName = 'visits_global';
+            try {
+                const isNewVisit = window.location.hostname === productionHost
+                    && !sessionStorage.getItem(visitSessionKey);
+                if (isNewVisit) {
+                    // Record the attempt before sending because a timeout can occur after a hit is counted.
+                    sessionStorage.setItem(visitSessionKey, 'true');
+                }
 
-    // We use sessionStorage so the counter doesn't increment on every page refresh,
-    // but increments when opened in a new tab or browser.
-    const hasVisitedSession = sessionStorage.getItem('portfolio_visited_session');
+                const action = isNewVisit ? 'hit' : 'get';
+                const response = await fetch(`https://abacus.jasoncameron.dev/${action}/${productionHost}/portfolio-visits`, {
+                    cache: 'no-store',
+                    referrerPolicy: 'no-referrer',
+                    signal: AbortSignal.timeout(8000)
+                });
+                if (!response.ok) throw new Error(`Counter request failed (${response.status})`);
 
-    if (!hasVisitedSession) {
-        // Increment the global count
-        fetch(`https://api.counterapi.dev/v1/${counterNamespace}/${counterName}/up`, { cache: 'no-store' })
-            .then(response => response.json())
-            .then(data => {
-                const count = data.count;
-                sessionStorage.setItem('portfolio_visited_session', 'true');
-                localStorage.setItem('portfolio_global_count', count.toString());
-                updateVisitorDisplay(count);
-            })
-            .catch(error => {
-                console.error('Error fetching global visitor count:', error);
-                // Fallback to local count if API fails
-                let localCount = parseInt(localStorage.getItem('portfolio_global_count') || '1');
-                updateVisitorDisplay(localCount);
-            });
-    } else {
-        // Just fetch the current global count without incrementing
-        fetch(`https://api.counterapi.dev/v1/${counterNamespace}/${counterName}?t=${new Date().getTime()}`, { cache: 'no-store' })
-            .then(response => response.json())
-            .then(data => {
-                const count = data.count;
-                localStorage.setItem('portfolio_global_count', count.toString());
-                updateVisitorDisplay(count);
-            })
-            .catch(error => {
-                console.error('Error fetching global visitor count:', error);
-                // Fallback
-                let localCount = parseInt(localStorage.getItem('portfolio_global_count') || '1');
-                updateVisitorDisplay(localCount);
-            });
+                const { value } = await response.json();
+                const total = previousVisitCount + value;
+                if (!Number.isSafeInteger(value) || value < 0 || !Number.isSafeInteger(total)) {
+                    throw new Error('Invalid visitor count');
+                }
+
+                visitorElement.textContent = `${total.toLocaleString()} site visits`;
+            } catch {
+                visitorElement.textContent = 'Visitor count unavailable';
+            } finally {
+                isLoadingCount = false;
+            }
+        };
+
+        refreshVisitorCount();
+        setInterval(refreshVisitorCount, 30_000);
+        document.addEventListener('visibilitychange', refreshVisitorCount);
     }
 
     // Prevent form submission from reloading page (since there is no backend yet)
